@@ -8,7 +8,8 @@ var LAYOUTS = [
   { id: "master", label: "Master", blurb: "One main area, the rest stacked beside it." },
   { id: "scrolling", label: "Scrolling", blurb: "Columns on an endless strip you scroll along." },
   { id: "monocle", label: "Monocle", blurb: "Every window full size, one on top at a time." },
-  { id: "tiles", label: "Tiles", blurb: "Your own rows or columns. Windows fill the tiles in the order they open; extra ones share the last tile." }
+  { id: "tiles", label: "Tiles", blurb: "Your own rows or columns. Windows fill the tiles in the order they open; extra ones share the last tile." },
+  { id: "widescreen", label: "Widescreen", blurb: "Centered main column with side columns that stay blank until windows open." }
 ]
 var ORIENTATIONS = ["left", "right", "top", "bottom", "center"]
 var DIRECTIONS = ["right", "left", "down", "up"]
@@ -55,6 +56,11 @@ function describe(p) {
   }
   if (p.layout === "tiles") {
     return info.label + " · " + (p.axis === "horizontal" ? "columns " : "rows ") + (p.tiles || []).join(" / ")
+  }
+  if (p.layout === "widescreen") {
+    var mid = Math.round(clamp(p.ratio || 0.6, 0.1, 0.9) * 100)
+    var side = Math.round((100 - mid) / 2)
+    return info.label + " · " + side + " / " + mid + " / " + side
   }
   if (p.layout === "scrolling") {
     var axis = p.direction === "up" || p.direction === "down" ? "rows" : "columns"
@@ -104,6 +110,19 @@ function previewRects(p, n, aspect) {
 
   if (p.layout === "monocle") {
     for (var m = 0; m < n; m++) out.push({ x: full.x, y: full.y, w: 1, h: 1, z: n - m, step: m })
+    return out
+  }
+
+  if (p.layout === "widescreen") {
+    var wr = clamp(p.ratio || 0.6, 0.1, 0.9)
+    var wside = (1 - wr) / 2
+    out.push({ x: wside, y: 0, w: wr, h: 1 })
+    if (n > 1) {
+      var wslaves = n - 1
+      var wright = Math.ceil(wslaves / 2), wleft = wslaves - wright
+      if (wright > 0) strip({ x: 1 - wside, y: 0, w: wside, h: 1 }, wright, "y").forEach(function(s) { out.push(s) })
+      if (wleft > 0) strip({ x: 0, y: 0, w: wside, h: 1 }, wleft, "y").forEach(function(s) { out.push(s) })
+    }
     return out
   }
 

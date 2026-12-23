@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "yonathan.copilot-usage",
+  "name": "Copilot Usage",
+  "version": "1.0.0",
+  "author": "yonathan",
+  "description": "GitHub Copilot AI credit usage for your orgs (Billing > AI usage).",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Copilot Usage",
+    "description": "Included-credit use and extra spend; click for a panel with a daily chart.",
+    "category": "Productivity",
+    "allowMultiple": false
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "yonathan.spotify",
+  "name": "Spotify",
+  "version": "1.0.0",
+  "author": "yonathan",
+  "license": "MIT",
+  "description": "Minimal keyboard-driven Spotify player in Quickshell with librespot, Spotify Connect, search, playlists, albums, and album art.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Spotify",
+    "description": "Minimal keyboard-driven Spotify player with search, playlists, albums, and Connect devices.",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "showTrackInBar": true,
+      "pollIntervalSec": 5,
+      "barMaxChars": 28
+    },
+    "schema": [
+      {
+        "key": "showTrackInBar",
+        "type": "boolean",
+        "label": "Show current track in bar",
+        "defaultValue": true
+      },
+      {
+        "key": "pollIntervalSec",
+        "type": "integer",
+        "label": "Playback poll interval (seconds)",
+        "min": 2,
+        "max": 60,
+        "step": 1,
+        "defaultValue": 5
+      },
+      {
+        "key": "barMaxChars",
+        "type": "integer",
+        "label": "Max bar label characters",
+        "min": 10,
+        "max": 60,
+        "step": 2,
+        "defaultValue": 28
+      }
+    ]
+  }
+}

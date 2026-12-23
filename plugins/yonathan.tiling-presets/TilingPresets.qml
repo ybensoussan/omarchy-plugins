@@ -777,6 +777,33 @@ Item {
                 }
               }
 
+              // widescreen
+              Column {
+                visible: !!root.current && root.current.layout === "widescreen"
+                width: parent.width
+                spacing: 10
+                Label { text: "CENTER COLUMN WIDTH" }
+                Row {
+                  spacing: 10
+                  Slider {
+                    width: 220
+                    from: 0.2; to: 0.8; step: 0.05
+                    value: root.current ? root.current.ratio : 0.6
+                    onMoved: function(v) { root.edit(function(d) { d[root.sel].ratio = v }) }
+                  }
+                  PText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: {
+                      if (!root.current) return ""
+                      var mid = Math.round(L.clamp(root.current.ratio || 0.6, 0.1, 0.9) * 100)
+                      var side = Math.round((100 - mid) / 2)
+                      return side + "% / " + mid + "% / " + side + "%"
+                    }
+                    font.bold: true
+                  }
+                }
+              }
+
               // master
               Column {
                 visible: !!root.current && root.current.layout === "master"
@@ -867,7 +894,7 @@ Item {
             text: "• Super + Shift + L opens the picker for the focused monitor; its number keys (1-9) apply a preset at once.\n"
                 + "• Bind a preset to its own key in ~/.config/hypr/bindings.lua with  tiling-preset apply 1  (a number or its name).\n"
                 + "• A preset sticks to its workspace until you pick another layout. After a Hyprland reload the size of a Master\n"
-                + "   layout's main window is lost; Tiles keep their sizes."
+                + "   layout's main window is lost; Tiles and Widescreen keep their sizes."
           }
           }
         }

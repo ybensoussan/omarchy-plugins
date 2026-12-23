@@ -24,7 +24,7 @@ SANITIZE='
   def num($d; $lo; $hi): ((tonumber? // $d) | clamp($lo; $hi) | . * 100 | round / 100);
   [ .[]? | select(type == "object") | {
       name: ((.name // "") | tostring | gsub("^\\s+|\\s+$"; "") | .[0:40]),
-      layout: (if (.layout | IN("dwindle", "master", "scrolling", "monocle", "tiles")) then .layout else "dwindle" end),
+      layout: (if (.layout | IN("dwindle", "master", "scrolling", "monocle", "tiles", "widescreen")) then .layout else "dwindle" end),
       orientation: (if (.orientation | IN("left", "right", "top", "bottom", "center")) then .orientation else "left" end),
       ratio: ((.ratio // 0.55) | num(0.55; 0.1; 0.9)),
       direction: (if (.direction | IN("right", "left", "down", "up")) then .direction else "right" end),
@@ -140,6 +140,12 @@ apply)
     setup="dofile(\"$lib/layouts.lua\")
 TilingPresets.set(\"$ws\", { axis = \"$axis_key\", tiles = { $tiles } })"
     ;;
+  widescreen)
+    rule_layout=lua:tp_widescreen
+    lib=${DIR//\\/\\\\}; lib=${lib//\"/\\\"}
+    setup="dofile(\"$lib/layouts.lua\")
+TilingPresets.set(\"$ws\", { ratio = $ratio })"
+    ;;
   esac
 
   rule="hl.workspace_rule({ workspace = \"$ws\", layout = \"$rule_layout\"${opts:+, $opts} })"
@@ -163,6 +169,9 @@ TilingPresets.set(\"$ws\", { axis = \"$axis_key\", tiles = { $tiles } })"
   tiles)
     # The sizes are stored by the call below; a workspace already on the layout needs a re-tile to use them.
     [[ $(hyprctl activeworkspace -j | jq -r '.tiledLayout // empty') == lua:tp_tiles ]] && message="set $axis_key $tiles"
+    ;;
+  widescreen)
+    [[ $(hyprctl activeworkspace -j | jq -r '.tiledLayout // empty') == lua:tp_widescreen ]] && message="ratio $ratio"
     ;;
   esac
 
@@ -202,7 +211,7 @@ TilingPresets.set(\"$ws\", { axis = \"$axis_key\", tiles = { $tiles } })"
     else
       content=$(printf '%s\n%s' "$mode" "$rule")
     fi
-    [[ -n $message && $layout != tiles ]] && content+="
+    [[ -n $message && $layout != tiles && $layout != widescreen ]] && content+="
 hl.timer(function()
   local active = hl.get_active_workspace()
   if active and tostring(active.id) == \"$ws\" then

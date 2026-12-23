@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Ui
@@ -107,7 +108,7 @@ Item {
   }
 
   FileView {
-    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/monitor-workspaces"
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/monitors/workspaces"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
@@ -166,12 +167,26 @@ Item {
 
   function select(next) { if (next) sel = next }
 
-  onQueryChanged: if (!M.valid(columns, sel, query)) select(M.firstMatch(columns, sel, query))
+  onQueryChanged: { if (query !== "") panel.pinCard(); if (!M.valid(columns, sel, query)) select(M.firstMatch(columns, sel, query)) }
 
   // ---- window --------------------------------------------------------------
-  OverlayWindow {
+  // Not Ui/OverlayWindow: it only reveals once Qt's pixel ratio equals the monitor scale, which
+  // never happens on monitors scaled below 1 (Qt reports 1), leaving the overlay invisible.
+  PanelWindow {
     id: panel
-    shown: root.opened
+    readonly property bool shown: root.opened
+    readonly property bool contentRevealed: shown && visible
+    visible: shown
+    screen: {
+      var name = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : ""
+      for (var i = 0; i < Quickshell.screens.length; i++) if (Quickshell.screens[i].name === name) return Quickshell.screens[i]
+      return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+    }
+    anchors { top: true; left: true; bottom: true; right: true }
+    color: "transparent"
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     WlrLayershell.namespace: "yonathan-workspace-switcher"
 
     // The card opens centred; once revealed its top stays put, so filtering shrinks it
@@ -179,7 +194,8 @@ Item {
     property int cardTop: -1
     readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((height - card.height) / 2))
     onShownChanged: if (!shown) cardTop = -1
-    onContentRevealedChanged: if (contentRevealed) { cardTop = centeredTop; filter.forceActiveFocus() }
+    function pinCard() { if (contentRevealed && height > 0 && cardTop < 0) cardTop = centeredTop }
+    onContentRevealedChanged: if (contentRevealed) filter.forceActiveFocus()
 
     Rectangle { anchors.fill: parent; color: root.scrim }
     MouseArea { anchors.fill: parent; onClicked: root.close() }

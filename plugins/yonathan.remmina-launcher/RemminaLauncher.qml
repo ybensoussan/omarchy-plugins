@@ -1,9 +1,14 @@
+import QtQuick
 import Quickshell
 import Quickshell.Io
-import QtQuick
+import Quickshell.Hyprland
+import Quickshell.Wayland
 import qs.Commons
 import qs.Ui
 
+// Searchable Remmina connection launcher. Styled like Omarchy's menu and the other
+// overlay plugins: focused-monitor overlay with scrim, BorderSurface card, FilterInput
+// header, transparent rows, and theme selected colours on the active row.
 Item {
   id: root
 
@@ -13,19 +18,35 @@ Item {
   property var connections: []
   property var matches: []
   property int selected: 0
+  property string query: ""
+  property bool pointerMoved: false
 
   readonly property color background: Color.menu.background
   readonly property color foreground: Color.menu.text
-  readonly property color border: Color.menu.border
-  readonly property color accent: Color.accent
+  readonly property color scrim: Color.menu.scrim
+  readonly property color selectedBackground: Color.menu.selectedBackground
+  readonly property color selectedText: Color.menu.selectedText
+  readonly property var borderSpec: Border.surfaceSpec("menu", "border", Color.menu.border, Math.max(1, Style.space(2)))
+  readonly property var selectedBorderSpec: Border.surfaceSpec("menu", "selected-border", Color.menu.selectedBorder, 0)
+  readonly property string font: Style.font.menuFamily
+  readonly property int cornerRadius: Style.cornerRadius
+  readonly property int headerHeight: Math.max(Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2)
+  readonly property int rowHeight: Math.max(Style.space(52), Style.font.body + Style.font.caption + Style.spacing.rowPaddingX * 2)
+  readonly property int maxVisibleRows: 8
+  readonly property int rowSpacing: Style.spacing.xs
+
+  readonly property string script: String(Qt.resolvedUrl("list.sh")).replace(/^file:\/\//, "")
 
   function refresh() {
     loadConnections.running = true
   }
 
   function open() {
+    pointerMoved = false
+    query = ""
+    filter.text = ""
+    selected = 0
     opened = true
-    search.text = ""
     refresh()
   }
 
@@ -33,34 +54,59 @@ Item {
     opened = false
   }
 
+  function subtitleFor(entry) {
+    if (!entry) return ""
+    var parts = []
+    if (entry.server) parts.push(entry.server)
+    if (entry.username) parts.push("user: " + entry.username)
+    return parts.join("  ·  ")
+  }
+
   function updateMatches() {
-    var terms = search.text.trim().toLowerCase().split(/\s+/).filter(function(t) { return t })
+    var terms = query.trim().toLowerCase().split(/\s+/).filter(function(t) { return t })
     matches = connections.filter(function(entry) {
-      var haystack = (entry.name + " " + entry.proto + " " + entry.server).toLowerCase()
+      var haystack = (entry.name + " " + entry.proto + " " + entry.server + " " + entry.username).toLowerCase()
       return terms.every(function(term) { return haystack.indexOf(term) >= 0 })
     })
     selected = 0
   }
 
+  function step(delta) {
+    var count = matches.length
+    if (count === 0) return
+    selected = Math.max(0, Math.min(count - 1, selected + delta))
+  }
+
   function activate(index) {
     var entry = matches[index]
-    if (!entry) return
+    if (!entry || !entry.file) return
     close()
     Quickshell.execDetached(["uwsm-app", "--", "remmina", "-c", entry.file])
   }
 
+  onQueryChanged: {
+    if (query !== "") panel.pinCard()
+    updateMatches()
+  }
+
   Process {
     id: loadConnections
-    command: [Quickshell.env("HOME") + "/.config/omarchy/plugins/yonathan.remmina-launcher/list.sh"]
+    command: [root.script]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         root.connections = text.split("\n").filter(function(l) { return l }).map(function(l) {
           var p = l.split("\t")
-          return { name: p[0], proto: p[1], server: p[2], file: p[3] }
+          return {
+            name: p[0] || "",
+            proto: p[1] || "",
+            server: p[2] || "",
+            username: p[3] || "",
+            file: p[4] || ""
+          }
         })
         root.updateMatches()
-        search.forceActiveFocus()
+        if (root.opened) filter.forceActiveFocus()
       }
     }
   }
@@ -72,140 +118,242 @@ Item {
     function hide(): void { root.close() }
   }
 
-  FloatingWindow {
-    id: popup
-    visible: root.opened
-    title: "Remmina Launcher"
-    color: root.background
-    width: 1020
-    height: 510
+  // Not Ui/OverlayWindow: monitors scaled below 1 report DPR 1 and would never reveal it.
+  PanelWindow {
+    id: panel
+    readonly property bool shown: root.opened
+    readonly property bool contentRevealed: shown && visible
+    visible: shown
+    screen: {
+      var name = Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name || "") : ""
+      for (var i = 0; i < Quickshell.screens.length; i++) if (Quickshell.screens[i].name === name) return Quickshell.screens[i]
+      return Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+    }
+    anchors { top: true; left: true; bottom: true; right: true }
+    color: "transparent"
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    WlrLayershell.namespace: "yonathan-remmina-launcher"
 
-    onVisibleChanged: if (!visible) root.opened = false
+    property int cardTop: -1
+    readonly property int centeredTop: Math.max(Style.gapsOut, Math.round((height - card.height) / 2))
+    onShownChanged: if (!shown) cardTop = -1
+    function pinCard() { if (contentRevealed && height > 0 && cardTop < 0) cardTop = centeredTop }
+    onContentRevealedChanged: if (contentRevealed) Qt.callLater(function() { filter.forceActiveFocus() })
 
-    FocusScope {
-      anchors.fill: parent
-      focus: true
-      Keys.onEscapePressed: root.close()
-      Keys.onDownPressed: root.selected = Math.min(root.selected + 1, root.matches.length - 1)
-      Keys.onUpPressed: root.selected = Math.max(root.selected - 1, 0)
+    Rectangle { anchors.fill: parent; color: root.scrim }
+    MouseArea { anchors.fill: parent; onClicked: root.close() }
+
+    BorderSurface {
+      id: card
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: panel.cardTop >= 0 ? panel.cardTop : panel.centeredTop
+      width: Math.min(Math.max(Style.space(520), Style.space(640)), Math.max(Style.space(320), panel.width - 2 * Style.gapsOut))
+      height: content.implicitHeight + 2 * padding
+      radius: root.cornerRadius
+      color: root.background
+      borderSpec: root.borderSpec
+      padding: Style.spacing.panelPadding
+
+      MouseArea { anchors.fill: parent }
+
+      Item {
+        id: keys
+        Keys.onPressed: function(event) {
+          var ctrl = event.modifiers & Qt.ControlModifier
+          switch (event.key) {
+          case Qt.Key_Escape: root.close(); break
+          case Qt.Key_Up:
+          case Qt.Key_Backtab: root.step(-1); break
+          case Qt.Key_Down:
+          case Qt.Key_Tab: root.step(1); break
+          case Qt.Key_PageUp: root.step(-root.maxVisibleRows); break
+          case Qt.Key_PageDown: root.step(root.maxVisibleRows); break
+          case Qt.Key_Return:
+          case Qt.Key_Enter: root.activate(root.selected); break
+          default:
+            if (ctrl && event.key === Qt.Key_N) root.step(1)
+            else if (ctrl && event.key === Qt.Key_P) root.step(-1)
+            else return
+          }
+          event.accepted = true
+        }
+      }
 
       Column {
-        anchors.fill: parent
-        anchors.margins: 24
-        spacing: 14
+        id: content
+        x: card.padding
+        y: card.padding
+        width: card.width - 2 * card.padding
+        spacing: Style.spacing.md
 
-        Text {
-          text: "Remmina Launcher"
-          color: root.foreground
-          font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.title
-          font.bold: true
-        }
-
-        TextField {
-          id: search
+        // ---------- header: search line ----------
+        Item {
           width: parent.width
-          placeholderText: "Search connections, protocols, or servers"
-          foreground: root.foreground
-          onTextChanged: root.updateMatches()
-          onAccepted: root.activate(root.selected)
-          Keys.onEscapePressed: root.close()
-          Keys.onDownPressed: root.selected = Math.min(root.selected + 1, root.matches.length - 1)
-          Keys.onUpPressed: root.selected = Math.max(root.selected - 1, 0)
+          height: root.headerHeight
+
+          FilterInput {
+            id: filter
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            keyHandler: keys
+            color: root.foreground
+            font.family: root.font
+            font.pixelSize: Style.font.heading
+            onTextChanged: root.query = text
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            anchors.fill: filter
+            verticalAlignment: Text.AlignVCenter
+            visible: !filter.text && !filter.preeditText
+            text: "Remmina connections…"
+            color: root.foreground
+            opacity: 0.58
+            font.family: root.font
+            font.pixelSize: Style.font.heading
+            elide: Text.ElideRight
+          }
         }
 
+        PanelSeparator {
+          width: parent.width
+          foreground: root.foreground
+        }
+
+        // ---------- results ----------
         ListView {
           id: list
+          visible: root.matches.length > 0
           width: parent.width
-          height: 58 * 5 + 4 * 4
+          readonly property int shownCount: Math.min(root.matches.length, root.maxVisibleRows)
+          height: shownCount > 0 ? shownCount * root.rowHeight + (shownCount - 1) * root.rowSpacing : 0
           model: root.matches
           clip: true
-          spacing: 4
+          spacing: root.rowSpacing
+          boundsBehavior: Flickable.StopAtBounds
           currentIndex: root.selected
-
           onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
 
-          delegate: Rectangle {
+          delegate: BorderSurface {
+            id: row
             required property var modelData
             required property int index
-            readonly property bool current: index === root.selected
-            readonly property color rowSecondary: current ? Qt.alpha(root.foreground, 0.82) : Qt.alpha(root.foreground, 0.6)
-            width: list.width
-            height: 58
-            radius: 7
-            color: current ? Qt.alpha(root.accent, 0.22) : root.background
-            border.color: current ? root.accent : root.border
-            border.width: current ? 2 : 1
+            readonly property bool hasCursor: index === root.selected
+            readonly property color ink: hasCursor ? root.selectedText : root.foreground
+            readonly property string subtitle: root.subtitleFor(modelData)
 
-            Rectangle {
-              visible: parent.current
-              anchors.left: parent.left
-              anchors.top: parent.top
-              anchors.bottom: parent.bottom
-              width: 5
-              radius: 4
-              color: root.accent
+            width: list.width
+            height: root.rowHeight
+            radius: root.cornerRadius
+            color: hasCursor ? root.selectedBackground : "transparent"
+            borderSpec: hasCursor ? root.selectedBorderSpec : Border.none()
+
+            MouseArea {
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onPositionChanged: {
+                if (!root.pointerMoved) { root.pointerMoved = true; return }
+                if (!row.hasCursor) root.selected = row.index
+              }
+              onClicked: root.activate(row.index)
             }
 
             Column {
               anchors.left: parent.left
               anchors.right: proto.left
               anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: 16
-              anchors.rightMargin: 12
-              spacing: 2
+              anchors.leftMargin: Border.left(root.selectedBorderSpec) + Style.space(12)
+              anchors.rightMargin: Style.space(12)
+              spacing: Style.space(2)
+
               Text {
+                textFormat: Text.PlainText
                 width: parent.width
-                text: modelData.name
-                color: root.foreground
-                font.family: Style.font.menuFamily
+                text: row.modelData.name
+                color: row.ink
+                font.family: root.font
                 font.pixelSize: Style.font.body
                 font.bold: true
                 elide: Text.ElideRight
               }
+
               Text {
+                textFormat: Text.PlainText
+                visible: row.subtitle !== ""
                 width: parent.width
-                text: modelData.server
-                color: parent.parent.rowSecondary
-                font.family: Style.font.menuFamily
+                text: row.subtitle
+                color: row.ink
+                opacity: row.hasCursor ? 0.85 : 0.6
+                font.family: root.font
                 font.pixelSize: Style.font.caption
                 elide: Text.ElideRight
               }
             }
+
             Text {
               id: proto
+              textFormat: Text.PlainText
               anchors.right: parent.right
-              anchors.rightMargin: 16
+              anchors.rightMargin: Border.right(root.selectedBorderSpec) + Style.space(12)
               anchors.verticalCenter: parent.verticalCenter
-              text: modelData.proto
-              color: root.foreground
-              font.family: Style.font.menuFamily
+              text: row.modelData.proto
+              color: row.ink
+              opacity: row.hasCursor ? 0.9 : 0.55
+              font.family: root.font
               font.pixelSize: Style.font.caption
-            }
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onEntered: root.selected = index
-              onClicked: root.activate(index)
+              font.bold: true
             }
           }
         }
 
         Text {
+          textFormat: Text.PlainText
           visible: root.matches.length === 0
           width: parent.width
+          height: Style.space(64)
           horizontalAlignment: Text.AlignHCenter
-          text: "No connections match your search"
-          color: Qt.alpha(root.foreground, 0.6)
-          font.family: Style.font.menuFamily
+          verticalAlignment: Text.AlignVCenter
+          text: root.connections.length === 0 ? "No saved Remmina connections" : "No connections match your search"
+          color: root.foreground
+          opacity: 0.58
+          font.family: root.font
           font.pixelSize: Style.font.body
         }
 
-        Text {
-          text: "Enter to connect  •  Esc to close"
-          color: Qt.alpha(root.foreground, 0.5)
-          font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+        // ---------- footer ----------
+        Item {
+          width: parent.width
+          height: footerLeft.implicitHeight
+
+          Text {
+            id: footerLeft
+            textFormat: Text.PlainText
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: "↑↓ move  ·  Enter connect  ·  Esc close"
+            color: root.foreground
+            opacity: 0.55
+            font.family: root.font
+            font.pixelSize: Style.font.caption
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.query.trim() !== ""
+              ? root.matches.length + " / " + root.connections.length
+              : root.connections.length + (root.connections.length === 1 ? " connection" : " connections")
+            color: root.foreground
+            opacity: 0.55
+            font.family: root.font
+            font.pixelSize: Style.font.caption
+          }
         }
       }
     }

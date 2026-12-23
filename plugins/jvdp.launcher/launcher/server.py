@@ -269,8 +269,22 @@ class Server:
             hit = self.find(aliases[ql])
             if hit:
                 ranked.append(dict(hit, score=6000))
-        ranked.sort(key=lambda it: -it["score"])
+        if keep_order:
+            ranked.sort(key=lambda it: -it["score"])
+        else:
+            ranked.sort(key=lambda it: (self._tier(it), -it["score"]))
         return ranked[:MAX_RESULTS]
+
+    @staticmethod
+    def _tier(it: dict) -> int:
+        # Windows first, then applications, then everything else, then prefix triggers.
+        if it["id"].startswith("windows:"):
+            return 0
+        if it["id"].startswith("apps:") and it.get("accessory") == "Application":
+            return 1
+        if it["id"].startswith("launcher:mode:"):
+            return 3
+        return 2
 
     def fallbacks(self, q: str) -> list[dict]:
         out = self._fallbacks(q)

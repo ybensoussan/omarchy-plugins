@@ -33,16 +33,22 @@ BarWidget {
     onLoaded: {
       try { root.order = JSON.parse(text()) }
       catch (error) { root.order = null }
+      blocksFile.reload()
+      blocksReloadTimer.restart()
     }
     onLoadFailed: root.order = null
   }
 
   // Connector -> block, from the file Omarchy keeps them in.
   FileView {
-    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/monitor-workspaces"
+    id: blocksFile
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/monitors/workspaces"
     watchChanges: true
     printErrors: false
-    onFileChanged: reload()
+    onFileChanged: {
+      reload()
+      blocksReloadTimer.restart()
+    }
     onLoaded: {
       var next = {}
       var lines = String(text() || "").split("\n")
@@ -53,6 +59,14 @@ BarWidget {
       root.blocks = next
     }
     onLoadFailed: root.blocks = ({})
+  }
+
+  // Re-read after in-place writes or profile switches that update monitors/workspaces shortly after.
+  Timer {
+    id: blocksReloadTimer
+    interval: 200
+    repeat: false
+    onTriggered: blocksFile.reload()
   }
 
   // Until Omarchy has written the file, the workspace a monitor shows is in its own block.
@@ -93,9 +107,19 @@ BarWidget {
     target: Hyprland
     function onRawEvent(event) {
       var name = event ? String(event.name) : ""
+      if (name === "monitoradded" || name === "monitoraddedv2"
+          || name === "monitorremoved" || name === "monitorremovedv2"
+          || name === "configreloaded") {
+        blocksFile.reload()
+        blocksReloadTimer.restart()
+      }
       // Quickshell misses workspaces that move between monitors or change number, so ask Hyprland.
       if (name === "moveworkspacev2" || name === "changeworkspaceid" || name === "renameworkspace"
           || (name === "workspacev2" && root.monitor !== null && root.monitor.focused)) {
+        if (name === "moveworkspacev2" || name === "changeworkspaceid") {
+          blocksFile.reload()
+          blocksReloadTimer.restart()
+        }
         Hyprland.refreshMonitors()
         Hyprland.refreshWorkspaces()
         root.workspaceRevision++

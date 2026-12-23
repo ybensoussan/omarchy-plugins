@@ -125,3 +125,45 @@ test("describe lists the tile sizes", () => {
   assert.equal(L.describe({ layout: "tiles", axis: "vertical", tiles: [25, 50, 25] }), "Tiles · rows 25 / 50 / 25")
   assert.equal(L.describe({ layout: "tiles", axis: "horizontal", tiles: [30, 70] }), "Tiles · columns 30 / 70")
 })
+
+test("widescreen: first window opens in the middle, leaving both sides blank", () => {
+  const rects = L.previewRects({ layout: "widescreen", ratio: 0.6 }, 1)
+  assert.equal(rects.length, 1)
+  close(rects[0].x, 0.2)
+  close(rects[0].w, 0.6)
+  close(rects[0].h, 1)
+  close(area(rects), 0.6)
+})
+
+test("widescreen: second window takes a side, leaving the other side blank", () => {
+  const rects = L.previewRects({ layout: "widescreen", ratio: 0.6 }, 2)
+  assert.equal(rects.length, 2)
+  close(rects[0].x, 0.2)
+  close(rects[0].w, 0.6)
+  close(rects[1].x, 0.8)
+  close(rects[1].w, 0.2)
+  close(area(rects), 0.8)
+})
+
+test("widescreen: three or more windows fill all three columns and stack on the sides", () => {
+  const three = L.previewRects({ layout: "widescreen", ratio: 0.6 }, 3)
+  assert.equal(three.length, 3)
+  close(three[0].x, 0.2)
+  close(three[0].w, 0.6)
+  close(three[1].x, 0.8)
+  close(three[1].w, 0.2)
+  close(three[2].x, 0)
+  close(three[2].w, 0.2)
+  close(area(three), 1)
+
+  for (let n = 3; n <= 7; n++) {
+    const rects = L.previewRects({ layout: "widescreen", ratio: 0.6 }, n)
+    assert.equal(rects.length, n)
+    close(area(rects), 1)
+  }
+})
+
+test("describe formats widescreen columns", () => {
+  assert.equal(L.describe({ layout: "widescreen", ratio: 0.6 }), "Widescreen · 20 / 60 / 20")
+  assert.equal(L.describe({ layout: "widescreen", ratio: 0.5 }), "Widescreen · 25 / 50 / 25")
+})
